@@ -3,10 +3,8 @@
 #include <string.h>
 #include "mul11585.h"
 
-/* generator g = 4398046511104 = 2^42 */
 static const num128 g_gen = {.t = {4398046511104ULL, 0ULL}};
 
-/* g^x by square-and-multiply */
 num128 gexp(uint64_t x)
 {
     num128 result = {.t = {1ULL, 0ULL}};
@@ -23,15 +21,10 @@ num128 gexp(uint64_t x)
     return result;
 }
 
-/* ---------------------------------------------------------------------- */
-/* Kangaroo parameters                                                    */
-/* ---------------------------------------------------------------------- */
-
 #define K 32u
 #define TABLE_SIZE (1u << 22)
 #define TABLE_MASK (TABLE_SIZE - 1u)
 
-/* jump exponents e_j around mu = 2^31 */
 static const uint64_t e_table[K] = {
     1140850688ULL, 1207959552ULL, 1275068416ULL, 1342177280ULL,
     1409286144ULL, 1476395008ULL, 1543503872ULL, 1610612736ULL,
@@ -42,7 +35,6 @@ static const uint64_t e_table[K] = {
     2751463424ULL, 2818572288ULL, 2885681152ULL, 2952790016ULL,
     3019898880ULL, 3087007744ULL, 3154116608ULL, 3221225472ULL};
 
-/* precomputed g^{e_j} */
 static num128 ge_table[K];
 static int jumps_initialized = 0;
 
@@ -55,29 +47,22 @@ static void init_jumps(void)
     jumps_initialized = 1;
 }
 
-/* distinguished points: about 2^-20 of all elements */
 static inline int is_distinguished(num128 x)
 {
     return ((x.t[0] & ((1ULL << 16) - 1ULL)) == 0ULL);
 }
 
-/* index j(x) = low bits of first limb */
 static inline unsigned select_index(num128 x)
 {
     return (unsigned)(x.t[0] & (K - 1u));
 }
 
-/* one jump: x -> x * g^{e_j}, returns new x and step e_j via *delta */
 static inline num128 jump_step(num128 x, uint64_t *delta)
 {
     unsigned j = select_index(x);
     *delta = e_table[j];
     return mul11585(x, ge_table[j]);
 }
-
-/* ---------------------------------------------------------------------- */
-/* Hash table for tame traps                                              */
-/* ---------------------------------------------------------------------- */
 
 typedef struct
 {
@@ -141,22 +126,14 @@ static int table_lookup(num128 p, uint64_t *exp_out)
     }
 }
 
-/* ---------------------------------------------------------------------- */
-/* Kangaroo discrete log in [0, 2^64 - 1]                                 */
-/* ---------------------------------------------------------------------- */
-
 uint64_t dlog64_raw(num128 target)
 {
-    const uint64_t W = ~0ULL; /* 2^64 - 1 */
-
+    const uint64_t W = ~0ULL; // 2^64 - 1
     init_jumps();
     table_clear();
 
-    /* tame kangaroo: start at g^{W/2} */
     uint64_t tame_exp = W >> 1;
     num128 tame = gexp(tame_exp);
-
-    /* wild kangaroo: start at target = g^a */
     uint64_t wild_off = 0;
     num128 wild = target;
 
@@ -167,13 +144,12 @@ uint64_t dlog64_raw(num128 target)
     {
         uint64_t step;
 
-        /* tame step */
-        tame = jump_step(tame, &step);
+        tame = jump_step(tame, &step); // tame
         tame_exp += step;
         if (is_distinguished(tame))
             table_insert_tame(tame, tame_exp);
 
-        /* wild step */
+        // wild step
         wild = jump_step(wild, &step);
         wild_off += step;
         if (is_distinguished(wild))
@@ -189,7 +165,6 @@ uint64_t dlog64_raw(num128 target)
                 {
                     return a;
                 }
-                /* if verification fails, continue walking */
             }
         }
         static uint64_t iter = 0;
@@ -204,17 +179,12 @@ uint64_t dlog64_raw(num128 target)
     }
 }
 
-/* wrapper with requested signature */
 num128 dlog64(num128 target)
 {
     uint64_t a = dlog64_raw(target);
     num128 res = {.t = {a, 0ULL}};
     return res;
 }
-
-/* ---------------------------------------------------------------------- */
-/* Test code for the given target                                         */
-/* ---------------------------------------------------------------------- */
 
 int main(void)
 {
